@@ -3,6 +3,7 @@ import AppKit
 final class SpendChartView: NSView {
     var days: [DaySpend] = [] {
         didSet {
+            highlightedDay = nil
             updateModels()
             needsDisplay = true
         }
@@ -44,8 +45,12 @@ final class SpendChartView: NSView {
     private var highlightedModel: String? {
         didSet { if highlightedModel != oldValue { needsDisplay = true } }
     }
+    /// Index of the day whose bar is under the mouse; nil when hovering the legend.
+    private var highlightedDay: Int? {
+        didSet { if highlightedDay != oldValue { needsDisplay = true } }
+    }
     // Hit areas recorded while drawing, used for hover hit-testing.
-    private var segmentRects: [(rect: NSRect, model: String)] = []
+    private var segmentRects: [(rect: NSRect, model: String, day: Int)] = []
     private var legendRects: [(rect: NSRect, model: String)] = []
 
     override init(frame: NSRect) {
@@ -61,11 +66,14 @@ final class SpendChartView: NSView {
 
     override func mouseMoved(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
-        highlightedModel = (segmentRects + legendRects).first { $0.rect.contains(point) }?.model
+        let segment = segmentRects.first { $0.rect.contains(point) }
+        highlightedDay = segment?.day
+        highlightedModel = segment?.model ?? legendRects.first { $0.rect.contains(point) }?.model
     }
 
     override func mouseExited(with event: NSEvent) {
         highlightedModel = nil
+        highlightedDay = nil
     }
 
     private func displayColor(for model: (name: String, spend: Double, color: NSColor)) -> NSColor {
@@ -145,6 +153,7 @@ final class SpendChartView: NSView {
         let labelStride = max(1, Int(ceil((widestLabel + 6) / slot)))
         // Only show per-bar amounts when there's room for them.
         let showValues = slot >= 26
+        var hoveredBar: NSRect?
 
         for (i, day) in days.enumerated() {
             let centerX = chartLeft + slot * (CGFloat(i) + 0.5)
@@ -152,6 +161,8 @@ final class SpendChartView: NSView {
             let showLabel = (days.count - 1 - i) % labelStride == 0
             let height = max(CGFloat(day.spend / maxSpend) * barMaxHeight, day.spend > 0 ? 2 : 1)
             let bar = NSRect(x: centerX - barWidth / 2, y: barBottom, width: barWidth, height: height)
+
+            if i == highlightedDay { hoveredBar = bar }
 
             if day.spend > 0 {
                 // Stack one segment per model, most expensive model at the bottom.
@@ -166,7 +177,7 @@ final class SpendChartView: NSView {
                     displayColor(for: model).setFill()
                     segment.fill()
                     // Pad thin segments so they're still easy to hover.
-                    segmentRects.append((segment.insetBy(dx: -2, dy: h < 4 ? -(4 - h) / 2 : 0), model.name))
+                    segmentRects.append((segment.insetBy(dx: -2, dy: h < 4 ? -(4 - h) / 2 : 0), model.name, i))
                     y += h
                 }
                 if modelTotal <= 0 {
@@ -191,7 +202,7 @@ final class SpendChartView: NSView {
 
             // While a model is highlighted, show that model's amount for the day instead of the day total.
             let shownSpend = highlightedModel.map { day.byModel[$0] ?? 0 } ?? day.spend
-            if showValues && shownSpend > 0 {
+            if showValues && shownSpend > 0 && i != highlightedDay {
                 let valueAttrs: [NSAttributedString.Key: Any] = [.font: valueFont, .foregroundColor: NSColor.labelColor]
                 let value = (shownSpend < 0.05 ? "<$0.1"
                     : shownSpend >= 10 ? String(format: "$%.0f", shownSpend)
@@ -201,7 +212,33 @@ final class SpendChartView: NSView {
             }
         }
 
+        // Drawn last, so it sits on top of neighbouring bars and amounts.
+        if let hoveredBar, let highlightedDay, let highlightedModel {
+            drawCallout(Self.amount(days[highlightedDay].byModel[highlightedModel] ?? 0), above: hoveredBar)
+        }
+
         drawLegend(below: base)
+    }
+
+    private static func amount(_ spend: Double) -> String {
+        spend < 0.01 ? "<$0.01" : String(format: "$%.2f", spend)
+    }
+
+    /// A small label above a bar, kept inside the view's edges.
+    private func drawCallout(_ text: String, above bar: NSRect) {
+        let attrs: [NSAttributedString.Key: Any] = [
+            .font: NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .semibold), .foregroundColor: NSColor.labelColor]
+        let textSize = (text as NSString).size(withAttributes: attrs)
+        let size = NSSize(width: ceil(textSize.width) + 10, height: 16)
+        let x = min(max(bar.midX - size.width / 2, 4), bounds.width - 4 - size.width)
+        let box = NSRect(origin: NSPoint(x: x, y: bar.maxY + 2), size: size)
+        let path = NSBezierPath(roundedRect: box.insetBy(dx: 0.5, dy: 0.5), xRadius: 4, yRadius: 4)
+        NSColor.windowBackgroundColor.setFill()
+        path.fill()
+        NSColor.separatorColor.setStroke()
+        path.stroke()
+        (text as NSString).draw(
+            at: NSPoint(x: box.minX + 5, y: box.midY - textSize.height / 2), withAttributes: attrs)
     }
 
     private func drawLegend(below top: CGFloat) {
@@ -231,7 +268,7 @@ final class SpendChartView: NSView {
             displayColor(for: model).setFill()
             NSBezierPath(roundedRect: NSRect(x: 14, y: midY - 4, width: 8, height: 8), xRadius: 2, yRadius: 2).fill()
 
-            let amount = String(format: model.spend < 0.01 ? "<$0.01" : "$%.2f", model.spend) as NSString
+            let amount = Self.amount(model.spend) as NSString
             let amountSize = amount.size(withAttributes: amountAttrs)
             let amountX = bounds.width - 14 - amountSize.width
             amount.draw(at: NSPoint(x: amountX, y: midY - amountSize.height / 2), withAttributes: amountAttrs)
