@@ -177,7 +177,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         let spend = info.spend ?? 0
         let money: (Double) -> String = { String(format: "$%.2f", $0) }
 
-        statusItem.button?.toolTip = "LiteLLM spend"
+        statusItem.button?.toolTip = "Soroban"
 
         if let budget = info.max_budget, budget > 0 {
             let pct = spend / budget * 100
