@@ -28,7 +28,7 @@ Requires macOS 13 or later, and a [LiteLLM proxy](https://docs.litellm.ai/docs/s
 curl -fsSL https://raw.githubusercontent.com/flikkr/soroban/main/install.sh | sh
 ```
 
-This downloads the latest release, installs it to `~/Applications/Soroban.app` and opens it. Run it again to update.
+This downloads the latest release, installs it to `~/Applications/Soroban.app` and opens it. To update later, use **Settings… → General → Check for Updates**, or run it again.
 
 ### Build from source
 
@@ -60,7 +60,7 @@ You can also set the server URL and API key in **Settings → Connection**. Thes
 
 | Tab | What's there |
 |---|---|
-| **General** | Launch at login, refresh interval (1/5/15/30 min), refresh when the menu opens, sync models to [OpenCode](https://opencode.ai), app version |
+| **General** | Launch at login, refresh interval (1/5/15/30 min), refresh when the menu opens, sync models to [OpenCode](https://opencode.ai), app version and updates |
 | **Connection** | Server URL and API key overrides, Test Connection |
 | **Notifications** | Which budget thresholds to alert on, and a test notification |
 | **Models** | Every model your key can use: price per 1M input/output tokens, context size, max output, and features |
