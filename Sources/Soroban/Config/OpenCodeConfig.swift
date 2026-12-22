@@ -26,6 +26,32 @@ enum OpenCodeConfig {
         return added
     }
 
+    /// How OpenCode refers to LiteLLM models, e.g. "litellm/claude-opus-5-5".
+    struct ModelIDs {
+        var provider = "litellm"
+        /// LiteLLM model name → the key OpenCode uses for it, where they differ.
+        var keys: [String: String] = [:]
+
+        func id(for name: String) -> String { "\(provider)/\(keys[name] ?? name)" }
+    }
+
+    /// Reads the provider and model keys from the OpenCode config, or falls back to "litellm/<model>".
+    static func modelIDs(server: URL) -> ModelIDs {
+        guard let file = try? configFile(),
+              let text = try? String(contentsOf: file, encoding: .utf8),
+              let providers = (try? parse(text))?["providers"] as? [String: Any],
+              let (id, provider) = findProvider(in: providers, server: server) else { return ModelIDs() }
+        var ids = ModelIDs(provider: id)
+        let models = provider["models"] as? [String: Any] ?? [:]
+        for (key, value) in models.sorted(by: { $0.key < $1.key }) {
+            if let modelID = (value as? [String: Any])?["modelID"] as? String,
+               models[modelID] == nil, ids.keys[modelID] == nil {
+                ids.keys[modelID] = key
+            }
+        }
+        return ids
+    }
+
     private static func configFile() throws -> URL {
         let directory = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".config/opencode")
         let files = ["opencode.jsonc", "opencode.json"].map { directory.appendingPathComponent($0) }
