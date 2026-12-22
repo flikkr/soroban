@@ -6,6 +6,9 @@ final class GeneralSettingsViewController: NSViewController {
     private let launchNote = SettingsUI.note("")
     private let intervalPopup = NSPopUpButton()
     private let refreshOnOpen = NSButton(checkboxWithTitle: "Also refresh when the menu opens", target: nil, action: nil)
+    private let syncButton = NSButton(title: "Sync Models", target: nil, action: nil)
+    private let syncNote = SettingsUI.note(GeneralSettingsViewController.syncHint)
+    private static let syncHint = "Adds models from LiteLLM that are missing from your OpenCode config."
 
     override func loadView() {
         launchAtLogin.target = self
@@ -23,13 +26,17 @@ final class GeneralSettingsViewController: NSViewController {
         refreshOnOpen.target = self
         refreshOnOpen.action = #selector(toggleRefreshOnOpen)
 
+        syncButton.target = self
+        syncButton.action = #selector(syncModels)
+
         let grid = SettingsUI.form([
             ("Startup:", SettingsUI.vstack([launchAtLogin, launchNote])),
             ("Refresh every:", intervalPopup),
             (nil, refreshOnOpen),
+            ("OpenCode:", SettingsUI.vstack([syncButton, syncNote])),
             ("Version:", SettingsUI.label(Self.versionString)),
         ])
-        let size = NSSize(width: 480, height: 200)
+        let size = NSSize(width: 480, height: 280)
         view = SettingsUI.container(grid, size: size)
         preferredContentSize = size
     }
@@ -74,6 +81,35 @@ final class GeneralSettingsViewController: NSViewController {
     @objc private func changeInterval() {
         UserDefaults.standard.set(intervalPopup.selectedTag(), forKey: Settings.Keys.refreshMinutes)
         NotificationCenter.default.post(name: Settings.didChange, object: nil)
+    }
+
+    @objc private func syncModels() {
+        syncButton.isEnabled = false
+        SettingsUI.setStatus(syncNote, "Syncing…")
+        DispatchQueue.global().async {
+            let config = Config.load()
+            DispatchQueue.main.async {
+                guard let config else {
+                    self.finishSync("Not connected. Set a server URL and API key in the Connection tab.", isError: true)
+                    return
+                }
+                LiteLLMClient(config: config).fetchDeployments { result in
+                    do {
+                        let added = try OpenCodeConfig.sync(result.get(), server: config.baseURL)
+                        self.finishSync(added.isEmpty
+                            ? "OpenCode already has every LiteLLM model."
+                            : "Added \(added.count) model\(added.count == 1 ? "" : "s"): \(added.joined(separator: ", "))")
+                    } catch {
+                        self.finishSync("Couldn't sync: \(error.localizedDescription)", isError: true)
+                    }
+                }
+            }
+        }
+    }
+
+    private func finishSync(_ message: String, isError: Bool = false) {
+        syncButton.isEnabled = true
+        SettingsUI.setStatus(syncNote, message, isError: isError)
     }
 
     @objc private func toggleRefreshOnOpen() {
