@@ -24,6 +24,11 @@ struct LiteLLMClient {
         send(request, as: ModelGroupInfo.self) { completion($0.map(\.data)) }
     }
 
+    func fetchDeployments(completion: @escaping (Result<[ModelInfo.Deployment], Error>) -> Void) {
+        let request = makeRequest(path: "model/info", timeout: 20)
+        send(request, as: ModelInfo.self) { completion($0.map(\.data)) }
+    }
+
     /// Spend per day for the last `days` days (UTC, ending today), including days with no usage.
     func fetchDailySpend(days count: Int, completion: @escaping (Result<[DaySpend], Error>) -> Void) {
         fetchDailyActivity(days: count) { result in

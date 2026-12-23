@@ -30,6 +30,29 @@ struct ModelGroupInfo: Decodable {
     let data: [Model]
 }
 
+/// Like `ModelGroupInfo`, but per deployment, and with cache prices.
+struct ModelInfo: Decodable {
+    struct Deployment: Decodable {
+        struct Info: Decodable {
+            let mode: String?
+            let max_input_tokens: Double?
+            let max_output_tokens: Double?
+            let input_cost_per_token: Double?
+            let output_cost_per_token: Double?
+            let cache_read_input_token_cost: Double?
+            let cache_creation_input_token_cost: Double?
+            let supports_vision: Bool?
+            let supports_function_calling: Bool?
+        }
+        let model_name: String
+        let model_info: Info
+
+        /// False for embedding, image, audio and similar models.
+        var isChat: Bool { [nil, "chat", "responses"].contains(model_info.mode) }
+    }
+    let data: [Deployment]
+}
+
 struct DailyActivity: Decodable {
     struct Day: Decodable {
         struct Metrics: Decodable {

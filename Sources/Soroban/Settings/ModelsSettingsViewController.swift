@@ -18,7 +18,7 @@ final class ModelsSettingsViewController: NSViewController, NSTableViewDataSourc
 
         var width: CGFloat {
             switch self {
-            case .model: return 150
+            case .model: return 174
             case .input, .output: return 80
             case .context: return 64
             case .maxOutput: return 76
@@ -30,6 +30,7 @@ final class ModelsSettingsViewController: NSViewController, NSTableViewDataSourc
     }
 
     private var models: [ModelGroupInfo.Model] = []
+    private var modelIDs = OpenCodeConfig.ModelIDs()
     private let tableView = NSTableView()
     private let statusField = SettingsUI.note("", width: 480)
 
@@ -49,6 +50,10 @@ final class ModelsSettingsViewController: NSViewController, NSTableViewDataSourc
         tableView.rowHeight = 22
         tableView.selectionHighlightStyle = .none
         tableView.columnAutoresizingStyle = .lastColumnOnlyAutoresizingStyle
+        let menu = NSMenu()
+        menu.addItem(withTitle: "Copy Model ID", action: #selector(copyClickedModel), keyEquivalent: "")
+            .target = self
+        tableView.menu = menu
 
         let scrollView = NSScrollView()
         scrollView.documentView = tableView
@@ -57,7 +62,7 @@ final class ModelsSettingsViewController: NSViewController, NSTableViewDataSourc
 
         let refreshButton = NSButton(title: "Refresh", target: self, action: #selector(load))
 
-        let size = NSSize(width: 830, height: 340)
+        let size = NSSize(width: 854, height: 340)
         let view = NSView(frame: NSRect(origin: .zero, size: size))
         for subview in [scrollView, statusField, refreshButton] {
             subview.translatesAutoresizingMaskIntoConstraints = false
@@ -87,11 +92,13 @@ final class ModelsSettingsViewController: NSViewController, NSTableViewDataSourc
         SettingsUI.setStatus(statusField, "Loading…")
         DispatchQueue.global().async {
             let config = Config.load()
+            let modelIDs = config.map { OpenCodeConfig.modelIDs(server: $0.baseURL) }
             DispatchQueue.main.async {
-                guard let config else {
+                guard let config, let modelIDs else {
                     SettingsUI.setStatus(self.statusField, "Not connected. Set a server URL and API key in the Connection tab.", isError: true)
                     return
                 }
+                self.modelIDs = modelIDs
                 LiteLLMClient(config: config).fetchModels { result in
                     switch result {
                     case .success(let models):
@@ -134,6 +141,7 @@ final class ModelsSettingsViewController: NSViewController, NSTableViewDataSourc
                 string: model.model_group, attributes: [.foregroundColor: NSColor.labelColor, .font: field.font!]))
             field.attributedStringValue = text
             field.toolTip = model.providers.map { "Provider: " + $0.joined(separator: ", ") }
+            return modelCell(field, row: row)
         case .input:
             field.stringValue = Self.price(model.input_cost_per_token)
         case .output:
@@ -160,6 +168,49 @@ final class ModelsSettingsViewController: NSViewController, NSTableViewDataSourc
             field.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
         ])
         return cell
+    }
+
+    /// The model name with a button that copies its OpenCode ID, e.g. "litellm/claude-opus-5-5".
+    private func modelCell(_ field: NSTextField, row: Int) -> NSView {
+        let button = NSButton(
+            image: NSImage(systemSymbolName: "doc.on.doc", accessibilityDescription: "Copy model ID")!,
+            target: self, action: #selector(copyModel(_:)))
+        button.isBordered = false
+        button.contentTintColor = .secondaryLabelColor
+        button.tag = row
+        button.toolTip = "Copy \(modelIDs.id(for: models[row].model_group))"
+
+        let cell = NSTableCellView()
+        cell.textField = field
+        for view in [field, button] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            cell.addSubview(view)
+        }
+        NSLayoutConstraint.activate([
+            field.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 4),
+            field.trailingAnchor.constraint(lessThanOrEqualTo: button.leadingAnchor, constant: -4),
+            field.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
+            button.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -4),
+            button.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
+        ])
+        field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        return cell
+    }
+
+    @objc private func copyModel(_ sender: NSButton) {
+        copyModelID(row: sender.tag)
+    }
+
+    @objc private func copyClickedModel() {
+        copyModelID(row: tableView.clickedRow)
+    }
+
+    private func copyModelID(row: Int) {
+        guard models.indices.contains(row) else { return }
+        let id = modelIDs.id(for: models[row].model_group)
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(id, forType: .string)
+        SettingsUI.setStatus(statusField, "Copied \(id)")
     }
 
     private static let features: [(name: String, symbol: String)] = [
